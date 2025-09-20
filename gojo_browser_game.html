@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gojo Browser Game</title>
+<style>
+  html, body { margin:0; padding:0; height:100%; background:#0b1020; font-family:Arial, sans-serif; }
+  canvas { display:block; margin:auto; background: linear-gradient(180deg,#071022,#0b1020); border-radius:12px; box-shadow:0 8px 30px rgba(0,0,0,.6); }
+  .instructions { color:#e6eef8; max-width:600px; margin:10px auto; text-align:center; }
+</style>
+</head>
+<body>
+<div class="instructions">
+  <h1>Gojo — Безмежність</h1>
+  <p>Ухиляйся від ворогів та збирай реліквії.</p>
+  <p>Управління: ← → або A/D — рух, Пробіл — щит (Безмежність), P — пауза/рестарт</p>
+</div>
+<canvas id="game" width="720" height="540"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  let keys = {}, score = 0, lives = 3, spawnTimer = 0, difficulty = 1, paused = false, gameOver = false;
+  let enemies = [], relics = [];
+  const player = { x: W/2, y: H-80, w:48, h:64, speed:6, shield:false, shieldTime:0, shieldCooldown:0 };
+
+  window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if(e.key==' ') activateShield(); if(e.key.toLowerCase()==='p'){ paused=!paused; if(gameOver) reset(); }});
+  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+  function reset(){ score=0; lives=3; spawnTimer=0; enemies=[]; relics=[]; difficulty=1; gameOver=false; player.x=W/2; player.shield=false; player.shieldTime=0; player.shieldCooldown=0; }
+
+  function rnd(min,max){ return Math.random()*(max-min)+min; }
+  function dist(a,b,c,d){ return Math.hypot(a-c,b-d); }
+
+  function spawnEnemy(){ enemies.push({x:rnd(30,W-30), y:-20, r:12, vy: rnd(1.2,2.4)*difficulty, type:'normal'}); }
+  function spawnRelic(){ relics.push({x:rnd(30,W-30), y:-20, r:9, vy:1.2}); }
+
+  function activateShield(){ if(player.shieldCooldown<=0 && !player.shield && !gameOver){ player.shield=true; player.shieldTime=160; player.shieldCooldown=600; }}
+
+  function update(){
+    if(paused || gameOver) return;
+    difficulty += 0.0006;
+    if(keys['arrowleft']||keys['a']) player.x -= player.speed;
+    if(keys['arrowright']||keys['d']) player.x += player.speed;
+    player.x = Math.max(24, Math.min(W-24, player.x));
+
+    if(player.shield){ player.shieldTime--; if(player.shieldTime<=0) player.shield=false; }
+    if(player.shieldCooldown>0) player.shieldCooldown--;
+
+    spawnTimer++;
+    if(spawnTimer % Math.max(20, 80 - Math.floor(difficulty*6)) === 0) spawnEnemy();
+    if(spawnTimer % 700 === 0) spawnRelic();
+
+    for(let i=enemies.length-1;i>=0;i--){
+      const e=enemies[i]; e.y += e.vy;
+      if(e.y>H+30){ enemies.splice(i,1); continue; }
+      if(dist(e.x,e.y,player.x,player.y-10) < e.r + Math.max(player.w, player.h)/3){
+        if(player.shield){ enemies.splice(i,1); score += 5; } else { lives--; enemies.splice(i,1); }
+      }
+    }
+
+    for(let i=relics.length-1;i>=0;i--){
+      const r=relics[i]; r.y += r.vy;
+      if(r.y>H+20){ relics.splice(i,1); continue; }
+      if(dist(r.x,r.y,player.x,player.y-10) < r.r + 18){ score += 10; relics.splice(i,1); }
+    }
+
+    if(lives<=0) gameOver=true;
+    if(spawnTimer%60===0) score++;
+  }
+
+  function drawHUD(){
+    ctx.save(); ctx.fillStyle='rgba(255,255,255,0.9)'; ctx.font='16px Arial';
+    ctx.fillText('Очки: '+score, 14, 24); ctx.fillText('Життя: '+lives, 14, 46);
+    const cd = Math.max(0, Math.ceil(player.shieldCooldown/60));
+    ctx.fillText('Кулдаун щита: '+(player.shield? 'Активний' : (cd>0? cd+'s': 'Готово')), 14, 68);
+    ctx.restore();
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle='linear-gradient(180deg,#071022,#0b1020)'; ctx.fillRect(0,0,W,H);
+    relics.forEach(r=>{ ctx.beginPath(); ctx.fillStyle='#ffd166'; ctx.arc(r.x,r.y,r.r,0,Math.PI*2); ctx.fill(); });
+    enemies.forEach(e=>{ ctx.beginPath(); ctx.fillStyle='#8ab6ff'; ctx.arc(e.x,e.y,e.r,0,Math.PI*2); ctx.fill(); });
+    ctx.save(); ctx.translate(player.x, player.y);
+    ctx.fillStyle='#ffffff'; ctx.beginPath(); ctx.ellipse(0,0, player.w/2, player.h/2, 0,0,Math.PI*2); ctx.fill();
+    if(player.shield){ ctx.beginPath(); ctx.strokeStyle='rgba(120,180,255,0.9)'; ctx.lineWidth=6; ctx.arc(0,-8,80,Math.PI*1.1, Math.PI*1.9); ctx.stroke(); }
+    ctx.restore();
+    drawHUD();
+    if(paused){ ctx.fillStyle='rgba(0,0,0,0.55)'; ctx.fillRect(0,0,W,H); ctx.fillStyle='#fff'; ctx.font='28px Arial'; ctx.fillText('PAUSE', W/2-48, H/2); }
+    if(gameOver){ ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(0,0,W,H); ctx.fillStyle='#fff'; ctx.font='22px Arial'; ctx.fillText('GAME OVER', W/2-80, H/2-10); ctx.font='16px Arial'; ctx.fillText('Натисни P щоб спробувати знову', W/2-125, H/2+18); }
+  }
+
+  function loop(){ update(); draw(); requestAnimationFrame(loop); }
+  loop();
+})();
+</script>
+</body>
+</html>
